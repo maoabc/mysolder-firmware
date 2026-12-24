@@ -36,12 +36,12 @@ static void posture_detection_thread(void *arg1, void *arg2, void *arg3)
 		// 读取加速度
 		if (sensor_sample_fetch_chan(lis2dw_dev, SENSOR_CHAN_ACCEL_XYZ) < 0) {
 			LOG_ERR("Failed to fetch sensor data");
-            goto failed;
+			goto failed;
 		}
 
 		if (sensor_channel_get(lis2dw_dev, SENSOR_CHAN_ACCEL_XYZ, accel) < 0) {
 			LOG_ERR("Failed to get acceleration data");
-            goto failed;
+			goto failed;
 		}
 
 		float ax = sensor_value_to_float(&accel[0]);
@@ -66,16 +66,15 @@ static void posture_detection_thread(void *arg1, void *arg2, void *arg3)
 
 			// 先判断更长时间的停止状态，然后判断休眠
 			if (sleep_timer_start > 0 && time_diff >= STOP_TIMEOUT) {
-				app->tip_ctrl->is_sleeping = true;
+				atomic_set_bit(&app->tip_ctrl->ctrl_state, CTRL_STATE_IS_SLEEPING);
 				app_send_event(app, EVT_ENTER_PREVIEW); // 进入预览界面会关闭加热
 			} else if (sleep_timer_start > 0 && time_diff >= SLEEP_TIMEOUT) {
-				app->tip_ctrl->is_sleeping = true;
+				atomic_set_bit(&app->tip_ctrl->ctrl_state, CTRL_STATE_IS_SLEEPING);
 			}
 		} else {
 			sleep_timer_start = 0;
-			if (app->tip_ctrl->is_sleeping) {
-				app->tip_ctrl->is_sleeping = false;
-			}
+			atomic_test_and_clear_bit(&app->tip_ctrl->ctrl_state,
+						  CTRL_STATE_IS_SLEEPING);
 		}
 failed:
 		k_msleep(SAMPLE_INTERVAL);

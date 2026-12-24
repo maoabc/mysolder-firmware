@@ -5,10 +5,12 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/logging/log.h>
+#include <stdatomic.h>
 
 #include "app_ui.h"
 #include "heater_controller.h"
 #include "temperature_adc.h"
+#include "zephyr/sys/atomic.h"
 
 LOG_MODULE_REGISTER(soldering_tip_controller);
 
@@ -55,7 +57,7 @@ static void heater_update(const struct controller *tip_ctrl)
 {
 	// 测试
 	uint8_t duty;
-	if (tip_ctrl->heater_on) {
+	if (atomic_test_bit(&tip_ctrl->ctrl_state, CTRL_STATE_HEATER_ON)) {
 		float pid_out = pid_get_output(&tip_ctrl->pid);
 		duty = (uint8_t)(((pid_out / PID_MAX_OUTPUT)) * CONFIG_MAX_DUTY_CYCLE);
 	} else {
@@ -87,14 +89,16 @@ static void adc_work_handler(struct k_work *work)
 		need_compute = false;
 	}
 #else
-	need_compute = tip_ctrl.heater_on;
+	need_compute = atomic_test_bit(&tip_ctrl.ctrl_state, CTRL_STATE_HEATER_ON);
 #endif
 
 	float tt = temp_raw_to_temperature(temp_raw);
 	tip_ctrl.cur_temp = tt;
 	if (need_compute) {
 		pid_compute(&tip_ctrl.pid, tt,
-			    tip_ctrl.is_sleeping ? tip_ctrl.sleep_setpoint : tip_ctrl.setpoint);
+			    atomic_test_bit(&tip_ctrl.ctrl_state, CTRL_STATE_IS_SLEEPING)
+				    ? tip_ctrl.sleep_setpoint
+				    : tip_ctrl.setpoint);
 	}
 
 	heater_update(&tip_ctrl);
@@ -150,18 +154,17 @@ int init_tip_controller(struct app *app)
 		return -ENODEV;
 	}
 
-    if(!gpio_is_ready_dt(&drv_en)){
-        LOG_ERR("Driver switch not ready");
+	if (!gpio_is_ready_dt(&drv_en)) {
+		LOG_ERR("Driver switch not ready");
 		return -ENODEV;
-    }
+	}
 	gpio_pin_configure_dt(&drv_en, GPIO_OUTPUT_LOW);
 	gpio_pin_set_dt(&drv_en, 1);
 
 	moving_avg_init(&tip_ctrl.filter_ctx, 2);
 	tip_ctrl.setpoint = CONFIG_RUNNING_SETPOINT_C;
-	tip_ctrl.heater_on = false;
 	tip_ctrl.sleep_setpoint = CONFIG_SLEEPING_SETPOINT_C;
-	tip_ctrl.is_sleeping = false;
+	tip_ctrl.ctrl_state = ATOMIC_INIT(0);
 
 	pid_init(&tip_ctrl.pid, PID_KP, PID_KI, PID_KD, CONFIG_PID_COMPUTE_INTERVAL_MS,
 		 PID_CD_DIRECT);

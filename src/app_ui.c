@@ -60,7 +60,7 @@ static void sample_fetch(struct app *app)
 static void main_entry(void *obj)
 {
 	struct app *app = (struct app *)obj;
-	app->tip_ctrl->heater_on = true;
+	atomic_set_bit(&app->tip_ctrl->ctrl_state, CTRL_STATE_HEATER_ON);
 	draw_fill_screen(display_dev, COLOR_BLACK);
 }
 
@@ -88,7 +88,9 @@ static enum smf_state_result main_draw(void *obj)
 		 "C",
 		 (int32_t)app->tip_ctrl->cur_temp);
 	draw_text(display_dev, buf, 10, 7, Font_16x26,
-		  app->tip_ctrl->is_sleeping ? COLOR_GREEN : COLOR_YELLOW, COLOR_BLACK);
+		  atomic_test_bit(&app->tip_ctrl->ctrl_state, CTRL_STATE_IS_SLEEPING) ? COLOR_GREEN
+										     : COLOR_YELLOW,
+		  COLOR_BLACK);
 
 	int8_t x_off = 100;
 
@@ -189,7 +191,8 @@ static void preview_entry(void *obj)
 {
 	struct app *app = (struct app *)obj;
 	update_cool_temp();
-	app->tip_ctrl->heater_on = false;
+
+	atomic_clear_bit(&app->tip_ctrl->ctrl_state, CTRL_STATE_HEATER_ON);
 	draw_fill_screen(display_dev, COLOR_BLACK);
 }
 

@@ -5,9 +5,11 @@
 
 #include <stdint.h>
 #include <zephyr/drivers/counter.h>
+#include <stdatomic.h>
 
 #include "moving_average.h"
 #include "pid_controller.h"
+#include "zephyr/sys/atomic_types.h"
 
 
 struct tip_adc_counter_config {
@@ -17,15 +19,19 @@ struct tip_adc_counter_config {
   struct counter_alarm_cfg delay_cfg;
 };
 
+enum ctrl_state_bits {
+    CTRL_STATE_HEATER_ON = 0,
+    CTRL_STATE_IS_SLEEPING,
+};
+
 struct controller {
   struct tip_adc_counter_config adc_cfg;
   moving_avg_filter_ctx filter_ctx;
   struct pid_controller pid;
   float cur_temp; // 当前温度
   float setpoint;     // 设置温度
-  bool is_sleeping;
   float sleep_setpoint;     // 休眠模式设置温度
-  bool heater_on;
+  atomic_t ctrl_state;
 };
 
 #define heater_off()                                                           \
