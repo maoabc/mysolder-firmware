@@ -61,6 +61,7 @@ static void main_entry(void *obj)
 {
 	struct app *app = (struct app *)obj;
 	app->tip_ctrl->heater_on = true;
+	draw_fill_screen(display_dev, COLOR_BLACK);
 }
 
 static void main_event(struct app *app, const enum event evt)
@@ -71,7 +72,6 @@ static void main_event(struct app *app, const enum event evt)
 		app->tip_ctrl->setpoint -= 10.0f;
 	} else if (evt == EVT_OK) {
 		ui_set_state(app, UI_PREVIEW);
-		app->req.val = FULL_SCREEN;
 	}
 }
 
@@ -113,6 +113,7 @@ static enum smf_state_result main_draw(void *obj)
 
 static void pid_tuning_entry(void *obj)
 {
+	draw_fill_screen(display_dev, COLOR_BLACK);
 }
 
 static enum smf_state_result pid_tuning_draw(void *obj)
@@ -189,6 +190,7 @@ static void preview_entry(void *obj)
 	struct app *app = (struct app *)obj;
 	update_cool_temp();
 	app->tip_ctrl->heater_on = false;
+	draw_fill_screen(display_dev, COLOR_BLACK);
 }
 
 static enum smf_state_result preview_draw(void *obj)
@@ -272,56 +274,32 @@ void app_init(struct app *app)
 		LOG_ERR("INA226 device not ready");
 		return;
 	}
-	k_fifo_init(&app->req_fifo);
-
 	memset(app, 0, sizeof(struct app));
 
-	k_mutex_init(&app->mutex);
+	k_msgq_init(&app->evt_msgq, app->evt_msgq_buf, sizeof(uint32_t), EVT_MSGQ_MAX_MSGS);
 	app->last_time = k_uptime_get_32() + (1000 / FPS) * 2; // 保证第一次被刷新
 
 	smf_set_initial(SMF_CTX(app), &ui_states[UI_PREVIEW]);
 }
 
-void app_draw(struct app *app)
+static void event_handler(struct app *app, enum event evt)
 {
-	struct req_value *req;
-	if (k_mutex_lock(&app->mutex, K_FOREVER)) {
-		return;
-	}
-
-	// 控制帧数
-	int32_t delay = MIN((1000 / FPS) - (k_uptime_get_32() - app->last_time),
-			    2000); // 防止可能的时间溢出导致等待时间过长
-	k_timeout_t timeout;
-	if (delay <= 0) {
-		timeout = K_NO_WAIT;
-	} else {
-		timeout = K_MSEC(delay);
-	}
-
-	// 等待超时或者提前有事件发生，需要马上刷新界面
-	req = k_fifo_get(&app->req_fifo, timeout);
-
-	app->last_time = k_uptime_get_32(); // 从这里记录时间，把屏幕刷新所用时间计算进去
-
-	if (req != NULL && req->val == FULL_SCREEN) {
-		draw_fill_screen(display_dev, COLOR_BLACK);
-	}
-	smf_run_state(SMF_CTX(app));
-
-	k_mutex_unlock(&app->mutex);
-}
-
-void app_event_handler(struct app *app, enum event evt)
-{
-	if (k_mutex_lock(&app->mutex, K_FOREVER)) {
-		return;
-	}
 	enum ui_state state = ui_get_current_state(app);
-	app->req.val = NORMAL;
 	// 防止preview界面被反复进入
-	if (state == UI_PREVIEW && evt != EVT_ENTER_PREVIEW) {
-		evt = preview_event(app); // 任意按键，检测pd电压是否达到要求
+	if (state == UI_PREVIEW) {
+		switch (evt) {
+		case EVT_NEXT:
+		case EVT_UP:
+		case EVT_DOWN:
+		case EVT_OK:
+		case EVT_BACK:
+		case EVT_HOME:
+			evt = preview_event(app); // 检测pd电压是否达到要求
+			break;
+		case EVT_ENTER_PREVIEW:
+		case EVT_EMPTY:
+			return;
+		}
 	}
 	switch (evt) {
 	case EVT_NEXT: {
@@ -331,7 +309,6 @@ void app_event_handler(struct app *app, enum event evt)
 			state = UI_MAIN;
 		}
 		ui_set_state(app, state);
-		app->req.val = FULL_SCREEN;
 		break;
 	}
 	case EVT_BACK: {
@@ -340,13 +317,11 @@ void app_event_handler(struct app *app, enum event evt)
 			state = UI_STATE_COUNT - 1; // 到最后界面
 		}
 		ui_set_state(app, state);
-		app->req.val = FULL_SCREEN;
 		break;
 	}
 	case EVT_HOME: {
 		if (state != UI_MAIN) {
 			ui_set_state(app, UI_MAIN);
-			app->req.val = FULL_SCREEN;
 		}
 		break;
 	}
@@ -363,7 +338,6 @@ void app_event_handler(struct app *app, enum event evt)
 	case EVT_ENTER_PREVIEW: {
 		if (state != UI_PREVIEW) {
 			ui_set_state(app, UI_PREVIEW);
-			app->req.val = FULL_SCREEN;
 		}
 		break;
 	}
@@ -371,8 +345,27 @@ void app_event_handler(struct app *app, enum event evt)
 	default:
 		break;
 	}
-	// 发生事件，马上刷新屏幕
-	k_fifo_put(&app->req_fifo, &app->req);
+}
 
-	k_mutex_unlock(&app->mutex);
+void app_loop_once(struct app *app)
+{
+	// 控制帧数
+	int32_t delay = MIN((1000 / FPS) - (k_uptime_get_32() - app->last_time),
+			    2000); // 防止可能的时间溢出导致等待时间过长
+	k_timeout_t timeout = (delay <= 0) ? K_NO_WAIT : K_MSEC(delay);
+
+	uint32_t evt = EVT_EMPTY;
+	// 等待超时或者提前有事件发生，需要马上刷新界面
+	k_msgq_get(&app->evt_msgq, &evt, timeout);
+
+	app->last_time = k_uptime_get_32(); // 从这里记录时间，把屏幕刷新所用时间计算进去
+	event_handler(app, evt);
+
+	smf_run_state(SMF_CTX(app));
+}
+
+void app_send_event(struct app *app, enum event evt)
+{
+	uint32_t req = (uint32_t)evt;
+	k_msgq_put(&app->evt_msgq, &req, K_NO_WAIT);
 }

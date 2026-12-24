@@ -30,13 +30,13 @@ static void input_cb(struct input_event *evt, void *user_data)
 {
 	if (evt->value) { // press down
 		if (evt->code == INPUT_KEY_A) {
-			app_event_handler(&app, EVT_UP);
+			app_send_event(&app, EVT_UP);
 		} else if (evt->code == INPUT_KEY_B) {
-			app_event_handler(&app, EVT_DOWN);
+			app_send_event(&app, EVT_DOWN);
 		} else if (evt->code == INPUT_KEY_X) {
-			app_event_handler(&app, EVT_NEXT);
+			app_send_event(&app, EVT_NEXT);
 		} else if (evt->code == INPUT_KEY_Y) {
-			app_event_handler(&app, EVT_OK);
+			app_send_event(&app, EVT_OK);
 		}
 	}
 }
@@ -60,7 +60,7 @@ int main(void)
 	pd_start(&app);
 
 	while (1) {
-		app_draw(&app);
+		app_loop_once(&app);
 	}
 	return 0;
 }

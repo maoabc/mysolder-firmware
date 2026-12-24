@@ -37,4 +37,4 @@ config PWM
 config COUNTER
     default y
 
-endif # BOARD_C210_V2_G431
+endif # BOARD_C245_G431

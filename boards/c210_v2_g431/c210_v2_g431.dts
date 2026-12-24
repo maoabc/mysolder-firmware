@@ -39,6 +39,9 @@
         lcd_blk_0: lcd_blk0 {
 			gpios = <&gpiob 1 GPIO_ACTIVE_HIGH>;
 		};
+        drv_en: drv_en {
+			gpios = <&gpioa 2 GPIO_ACTIVE_HIGH>;
+		};
 	};
 
     zephyr,user {

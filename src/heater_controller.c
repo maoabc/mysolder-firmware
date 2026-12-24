@@ -2,6 +2,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/logging/log.h>
 
@@ -31,6 +32,8 @@ static struct controller tip_ctrl;
 #define PWM_PERIOD_NS DT_PWMS_PERIOD_BY_IDX(PWM_DEVICE, 0)
 
 static const struct pwm_dt_spec pwm_dev = PWM_DT_SPEC_GET(PWM_DEVICE);
+
+static const struct gpio_dt_spec drv_en = GPIO_DT_SPEC_GET(DT_NODELABEL(drv_en), gpios);
 
 int soldering_tip_pwm_set_duty_cycle(uint8_t percent)
 {
@@ -146,6 +149,14 @@ int init_tip_controller(struct app *app)
 		LOG_ERR("PWM device not ready");
 		return -ENODEV;
 	}
+
+    if(!gpio_is_ready_dt(&drv_en)){
+        LOG_ERR("Driver switch not ready");
+		return -ENODEV;
+    }
+	gpio_pin_configure_dt(&drv_en, GPIO_OUTPUT_LOW);
+	gpio_pin_set_dt(&drv_en, 1);
+
 	moving_avg_init(&tip_ctrl.filter_ctx, 2);
 	tip_ctrl.setpoint = CONFIG_RUNNING_SETPOINT_C;
 	tip_ctrl.heater_on = false;

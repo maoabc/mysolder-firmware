@@ -9,7 +9,6 @@
 
 #include "heater_controller.h"
 
-
 enum event {
 	EVT_NEXT,
 	EVT_UP,
@@ -21,53 +20,41 @@ enum event {
 	EVT_EMPTY,
 };
 
-enum ui_state{
-    UI_MAIN,//主界面
-	UI_PID_TUNING,// 测试用，调节pid
-    UI_PREVIEW,   // 启动时提示界面，显示vbus电压
-    UI_STATE_COUNT,
+enum ui_state {
+	UI_MAIN,       // 主界面
+	UI_PID_TUNING, // 测试用，调节pid
+	UI_PREVIEW,    // 启动时提示界面，显示vbus电压
+	UI_STATE_COUNT,
 };
 
-enum pid_adj{
-    ADJ_KP,
-    ADJ_KI,
-    ADJ_KD,
+enum pid_adj {
+	ADJ_KP,
+	ADJ_KI,
+	ADJ_KD,
 };
 
-struct req_value{
-	/** First word is reserved for use by FIFO */
-	void *fifo_reserved;
-	/** Request value */
-	int32_t val;
-};
 
-enum draw_mode{
-    NORMAL,
-    FULL_SCREEN,
-};
 
+#define EVT_MSGQ_MAX_MSGS 8
 
 
 struct app {
-    struct smf_ctx ctx;
-    struct controller *tip_ctrl;
-    enum pid_adj p_adj;
-    const struct device *port;
-    uint32_t last_time; //记录最后刷新时间  
-                         
-    //刷新队列，如果发生事件会发送刷新，保证及时响应按键之类
-	struct k_fifo req_fifo;
-	struct req_value req;
-	struct k_mutex mutex;
+	struct smf_ctx ctx;
+	struct controller *tip_ctrl;
+	enum pid_adj p_adj;
+	const struct device *port;
+	uint32_t last_time; // 记录最后刷新时间
 
-    int32_t test;
+	struct k_msgq evt_msgq;
+	char __aligned(4) evt_msgq_buf[EVT_MSGQ_MAX_MSGS * sizeof(uint32_t)];
 
+	int32_t test;
 };
 
 void app_init(struct app *app);
 
-void app_event_handler(struct app *app, enum event evt);
+void app_send_event(struct app *app, enum event evt);
 
-void app_draw(struct app *app);
+void app_loop_once(struct app *app);
 
 #endif // __APP_UI_H_

@@ -67,7 +67,7 @@ static void posture_detection_thread(void *arg1, void *arg2, void *arg3)
 			// 先判断更长时间的停止状态，然后判断休眠
 			if (sleep_timer_start > 0 && time_diff >= STOP_TIMEOUT) {
 				app->tip_ctrl->is_sleeping = true;
-				app_event_handler(app, EVT_ENTER_PREVIEW); // 进入预览界面会关闭加热
+				app_send_event(app, EVT_ENTER_PREVIEW); // 进入预览界面会关闭加热
 			} else if (sleep_timer_start > 0 && time_diff >= SLEEP_TIMEOUT) {
 				app->tip_ctrl->is_sleeping = true;
 			}
